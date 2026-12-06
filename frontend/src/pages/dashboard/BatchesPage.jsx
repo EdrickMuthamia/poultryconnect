@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus, Layers, TrendingUp, AlertTriangle, Edit2, Eye } from 'lucide-react'
+import { Plus, Layers, TrendingUp, AlertTriangle, Edit2, Eye, ShoppingBag } from 'lucide-react'
 import api from '../../utils/api'
 import {
   CHICKEN_TYPES, BROILER_BREEDS, KIENYEJI_BREEDS,
@@ -96,6 +96,9 @@ export default function BatchesPage() {
               const mortalityPct = batch.initial_count > 0
                 ? (((batch.initial_count - batch.current_count) / batch.initial_count) * 100).toFixed(1)
                 : 0
+              const ageWeeks = ageDays / 7
+              const maturityWeeks = batch.expected_maturity_age_weeks || 8
+              const isReadyToSell = progress >= 90 && ageWeeks >= maturityWeeks * 0.9 && parseFloat(mortalityPct) <= 5 && batch.status !== 'completed'
 
               return (
                 <div key={batch.id} className="batch-card">
@@ -104,7 +107,14 @@ export default function BatchesPage() {
                       <div className="batch-card-title">{batch.name}</div>
                       <div className="batch-card-subtitle">{batch.chicken_type} · {batch.breed}</div>
                     </div>
-                    <span className={`badge badge-${statusInfo?.color || 'gray'}`}>{statusInfo?.label}</span>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.375rem' }}>
+                      {isReadyToSell && (
+                        <span className="badge" style={{ background: 'var(--green-main)', color: 'white', fontSize: '0.7rem' }}>
+                          ✅ Ready to Sell
+                        </span>
+                      )}
+                      <span className={`badge badge-${statusInfo?.color || 'gray'}`}>{statusInfo?.label}</span>
+                    </div>
                   </div>
 
                   <div className="batch-progress">
@@ -142,9 +152,15 @@ export default function BatchesPage() {
                     <Link to={`/dashboard/batches/${batch.id}`} className="btn btn-ghost btn-sm" style={{ flex: 1, justifyContent: 'center' }}>
                       <Eye size={13} /> View
                     </Link>
-                    <Link to={`/dashboard/growth/record?batch=${batch.id}`} className="btn btn-primary btn-sm" style={{ flex: 1, justifyContent: 'center' }}>
-                      <TrendingUp size={13} /> Record
-                    </Link>
+                    {isReadyToSell ? (
+                      <Link to={`/dashboard/marketplace?batch_id=${batch.id}&chicken_type=${batch.chicken_type}&breed=${encodeURIComponent(batch.breed)}&quantity=${batch.current_count}&weight=${batch.current_avg_weight}`} className="btn btn-primary btn-sm" style={{ flex: 1, justifyContent: 'center' }}>
+                        <ShoppingBag size={13} /> Advertise
+                      </Link>
+                    ) : (
+                      <Link to={`/dashboard/batches/${batch.id}`} className="btn btn-primary btn-sm" style={{ flex: 1, justifyContent: 'center' }}>
+                        <TrendingUp size={13} /> Record
+                      </Link>
+                    )}
                   </div>
                 </div>
               )

@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, TrendingUp, Plus, AlertTriangle, Edit2, Trash2, Scale } from 'lucide-react'
+import {
+  ArrowLeft, TrendingUp, Plus, AlertTriangle, Scale,
+  CheckCircle, XCircle, ShoppingBag, Clock, Target,
+  Thermometer, Weight, Calendar, Star
+} from 'lucide-react'
 import api from '../../utils/api'
 import { calcAge, formatDate, formatCurrency, getBatchStatus, BATCH_STATUSES, getGrowthProgress } from '../../utils/helpers'
 import Modal from '../../components/Modal'
@@ -63,16 +67,58 @@ export default function BatchDetailPage() {
   const status = getBatchStatus(batch)
   const statusInfo = BATCH_STATUSES[status]
   const ageDays = calcAge(batch.acquisition_date)
+  const ageWeeks = ageDays / 7
   const progress = getGrowthProgress(batch.current_avg_weight, batch.target_selling_weight)
   const mortalityPct = batch.initial_count > 0
     ? (((batch.initial_count - batch.current_count) / batch.initial_count) * 100).toFixed(1)
     : 0
+  const maturityWeeks = batch.expected_maturity_age_weeks || 8
+
+  // Sell-readiness checks
+  const checks = [
+    {
+      label: 'Weight reached target',
+      pass: progress >= 90,
+      detail: `${batch.current_avg_weight || 0} kg / ${batch.target_selling_weight} kg target (${progress}%)`,
+      icon: Weight,
+    },
+    {
+      label: 'Age is sufficient',
+      pass: ageWeeks >= maturityWeeks * 0.9,
+      detail: `${ageWeeks.toFixed(1)} weeks / ${maturityWeeks} weeks expected`,
+      icon: Calendar,
+    },
+    {
+      label: 'Mortality rate is acceptable',
+      pass: parseFloat(mortalityPct) <= 5,
+      detail: `${mortalityPct}% mortality (ideal ≤ 5%)`,
+      icon: Thermometer,
+    },
+    {
+      label: 'Batch is still active',
+      pass: batch.status !== 'completed',
+      detail: batch.status === 'completed' ? 'Batch already marked as completed' : 'Batch is active',
+      icon: Target,
+    },
+  ]
+  const passedChecks = checks.filter(c => c.pass).length
+  const isReadyToSell = passedChecks >= 3
 
   const chartData = growthRecords.map(r => ({
     date: formatDate(r.recorded_date),
     weight: r.avg_weight,
     target: batch.target_selling_weight,
   }))
+
+  // Pre-fill listing form values for the advertise link
+  const advertiseParams = new URLSearchParams({
+    batch_id: batch.id,
+    batch_name: batch.name,
+    chicken_type: batch.chicken_type,
+    breed: batch.breed,
+    quantity: batch.current_count,
+    weight: batch.current_avg_weight || '',
+  }).toString()
 
   return (
     <div>
@@ -95,22 +141,62 @@ export default function BatchDetailPage() {
       </div>
 
       <div className="page-content">
-        {/* Status Banner */}
-        {status === 'ready' && (
-          <div className="alert alert-success mb-3">
-            <TrendingUp size={16} />
-            <div>
-              <strong>Approaching Target Weight!</strong> This batch has reached {progress}% of the target weight.
-              Conduct a physical assessment to confirm sale readiness.
+
+        {/* ===== SELL READINESS PANEL ===== */}
+        <div className={`sell-readiness-panel ${isReadyToSell ? 'ready' : 'not-ready'}`}>
+          <div className="sell-readiness-header">
+            <div className="sell-readiness-icon">
+              {isReadyToSell ? <CheckCircle size={28} /> : <Clock size={28} />}
             </div>
+            <div>
+              <h2 className="sell-readiness-title">
+                {isReadyToSell ? '🎉 Your chickens are ready to sell!' : '⏳ Not quite ready yet'}
+              </h2>
+              <p className="sell-readiness-sub">
+                {isReadyToSell
+                  ? `${batch.current_count} birds at ${batch.current_avg_weight} kg avg — perfect for market!`
+                  : `${passedChecks} of ${checks.length} readiness checks passed. Keep tracking growth.`}
+              </p>
+            </div>
+            {isReadyToSell && (
+              <Link
+                to={`/dashboard/marketplace?${advertiseParams}`}
+                className="btn btn-advertise"
+              >
+                <ShoppingBag size={16} /> Advertise Now
+              </Link>
+            )}
           </div>
-        )}
+
+          <div className="sell-readiness-checks">
+            {checks.map(({ label, pass, detail, icon: Icon }) => (
+              <div key={label} className={`readiness-check ${pass ? 'pass' : 'fail'}`}>
+                <div className="readiness-check-icon">
+                  {pass ? <CheckCircle size={16} /> : <XCircle size={16} />}
+                </div>
+                <div>
+                  <div className="readiness-check-label">{label}</div>
+                  <div className="readiness-check-detail">{detail}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {isReadyToSell && (
+            <div className="sell-readiness-tip">
+              <Star size={14} fill="currentColor" />
+              <span>
+                <strong>Tip:</strong> Add a photo to your listing and mark it as Featured to attract more buyers faster!
+              </span>
+            </div>
+          )}
+        </div>
 
         {/* Key Stats */}
         <div className="stat-cards" style={{ marginBottom: '1.5rem' }}>
           {[
             { label: 'Current Birds', value: batch.current_count, sub: `of ${batch.initial_count} initial` },
-            { label: 'Age', value: `${ageDays} days`, sub: `${(ageDays / 7).toFixed(1)} weeks` },
+            { label: 'Age', value: `${ageDays} days`, sub: `${ageWeeks.toFixed(1)} weeks` },
             { label: 'Avg Weight', value: `${batch.current_avg_weight || 0} kg`, sub: `Target: ${batch.target_selling_weight} kg` },
             { label: 'Mortality', value: `${mortalityPct}%`, sub: `${batch.initial_count - batch.current_count} birds lost` },
           ].map(({ label, value, sub }) => (
@@ -132,7 +218,10 @@ export default function BatchDetailPage() {
               <span className={`badge badge-${statusInfo?.color || 'gray'}`}>{statusInfo?.label}</span>
             </div>
             <div className="progress-bar" style={{ height: 12 }}>
-              <div className={`progress-fill ${progress >= 90 ? 'green' : progress >= 70 ? 'orange' : ''}`} style={{ width: `${progress}%` }} />
+              <div
+                className={`progress-fill ${progress >= 90 ? 'green' : progress >= 70 ? 'orange' : ''}`}
+                style={{ width: `${progress}%` }}
+              />
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--gray-400)', marginTop: '0.5rem' }}>
               <span>0 kg</span>

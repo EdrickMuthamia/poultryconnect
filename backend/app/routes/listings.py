@@ -1,7 +1,16 @@
 from flask import Blueprint, request, jsonify
-from flask_jwt_extended import jwt_required, get_jwt_identity, verify_jwt_in_request
+from flask_jwt_extended import jwt_required, get_jwt_identity
 from app import db
 from app.models import Listing, SavedListing
+import cloudinary
+import cloudinary.uploader
+import os
+
+cloudinary.config(
+    cloud_name=os.environ.get('CLOUDINARY_CLOUD_NAME'),
+    api_key=os.environ.get('CLOUDINARY_API_KEY'),
+    api_secret=os.environ.get('CLOUDINARY_API_SECRET'),
+)
 
 listings_bp = Blueprint('listings', __name__)
 
@@ -12,6 +21,8 @@ def get_listings():
     county = request.args.get('county', '')
     min_price = request.args.get('min_price', type=float)
     max_price = request.args.get('max_price', type=float)
+    page = request.args.get('page', 1, type=int)
+    per_page = request.args.get('per_page', 12, type=int)
 
     query = Listing.query.filter_by(is_active=True)
     if search:
@@ -31,8 +42,16 @@ def get_listings():
     if max_price is not None:
         query = query.filter(Listing.price_per_bird <= max_price)
 
-    listings = query.order_by(Listing.created_at.desc()).all()
-    return jsonify({'listings': [l.to_dict() for l in listings]}), 200
+    # Featured first, then newest
+    query = query.order_by(Listing.is_featured.desc(), Listing.created_at.desc())
+    paginated = query.paginate(page=page, per_page=per_page, error_out=False)
+
+    return jsonify({
+        'listings': [l.to_dict() for l in paginated.items],
+        'total': paginated.total,
+        'pages': paginated.pages,
+        'page': page,
+    }), 200
 
 @listings_bp.route('/my', methods=['GET'])
 @jwt_required()
@@ -65,6 +84,8 @@ def create_listing():
         description=data.get('description', ''),
         contact_name=data['contact_name'].strip(),
         contact_phone=data['contact_phone'].strip(),
+        image_url=data.get('image_url', ''),
+        is_featured=bool(data.get('is_featured', False)),
     )
     db.session.add(listing)
     db.session.commit()
@@ -78,7 +99,8 @@ def update_listing(listing_id):
     data = request.get_json()
 
     fields = ['title', 'chicken_type', 'breed', 'available_quantity', 'avg_weight',
-              'price_per_bird', 'county', 'location', 'description', 'contact_name', 'contact_phone']
+              'price_per_bird', 'county', 'location', 'description', 'contact_name',
+              'contact_phone', 'image_url', 'is_featured']
     for f in fields:
         if f in data and data[f] is not None:
             setattr(listing, f, data[f])
@@ -103,6 +125,35 @@ def toggle_listing(listing_id):
     listing.is_active = not listing.is_active
     db.session.commit()
     return jsonify({'listing': listing.to_dict()}), 200
+
+@listings_bp.route('/<int:listing_id>/view', methods=['POST'])
+def track_view(listing_id):
+    listing = Listing.query.get_or_404(listing_id)
+    listing.views = (listing.views or 0) + 1
+    db.session.commit()
+    return jsonify({'views': listing.views}), 200
+
+@listings_bp.route('/upload-image', methods=['POST'])
+@jwt_required()
+def upload_image():
+    if 'image' not in request.files:
+        return jsonify({'message': 'No image provided'}), 400
+    file = request.files['image']
+    if not file.filename:
+        return jsonify({'message': 'No file selected'}), 400
+    allowed = {'jpg', 'jpeg', 'png', 'webp'}
+    ext = file.filename.rsplit('.', 1)[-1].lower()
+    if ext not in allowed:
+        return jsonify({'message': 'Only JPG, PNG, WEBP allowed'}), 400
+    try:
+        result = cloudinary.uploader.upload(
+            file,
+            folder='poultryconnect/listings',
+            transformation=[{'width': 800, 'height': 600, 'crop': 'fill', 'quality': 'auto'}]
+        )
+        return jsonify({'image_url': result['secure_url']}), 200
+    except Exception as e:
+        return jsonify({'message': f'Upload failed: {str(e)}'}), 500
 
 @listings_bp.route('/saved', methods=['GET'])
 @jwt_required()

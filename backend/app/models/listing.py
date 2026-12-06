@@ -23,6 +23,8 @@ class Listing(db.Model):
     contact_phone = db.Column(db.String(20), nullable=False)
     image_url = db.Column(db.String(500))
     is_active = db.Column(db.Boolean, default=True)
+    is_featured = db.Column(db.Boolean, default=False)
+    views = db.Column(db.Integer, default=0)
     created_at = db.Column(db.DateTime(timezone=True), default=now)
     updated_at = db.Column(db.DateTime(timezone=True), default=now, onupdate=now)
 
@@ -46,6 +48,8 @@ class Listing(db.Model):
             'contact_phone': self.contact_phone,
             'image_url': self.image_url,
             'is_active': self.is_active,
+            'is_featured': self.is_featured,
+            'views': self.views,
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }
 

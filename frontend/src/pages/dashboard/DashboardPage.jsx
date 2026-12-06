@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Layers, TrendingUp, AlertTriangle, DollarSign,
-  Bell, ShoppingBag, Building2, ArrowRight, Plus
+  Bell, ShoppingBag, Building2, ArrowRight, Plus, CheckCircle
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import api from '../../utils/api'
-import { formatCurrency, formatDate, calcAge, getBatchStatus, BATCH_STATUSES } from '../../utils/helpers'
+import { formatCurrency, formatDate, calcAge, getBatchStatus, BATCH_STATUSES, getGrowthProgress } from '../../utils/helpers'
 
 export default function DashboardPage() {
   const { user } = useAuth()
@@ -180,16 +180,44 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {/* Ready to Sell Alert */}
+        {(() => {
+          const readyBatches = recentBatches.filter(b => {
+            const ageDays = calcAge(b.acquisition_date)
+            const ageWeeks = ageDays / 7
+            const progress = getGrowthProgress(b.current_avg_weight, b.target_selling_weight)
+            const mortalityPct = b.initial_count > 0 ? ((b.initial_count - b.current_count) / b.initial_count) * 100 : 0
+            return progress >= 90 && ageWeeks >= (b.expected_maturity_age_weeks || 8) * 0.9 && mortalityPct <= 5 && b.status !== 'completed'
+          })
+          if (readyBatches.length === 0) return null
+          return (
+            <div className="ready-to-sell-alert mt-3">
+              <div className="ready-to-sell-alert-icon"><CheckCircle size={24} /></div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700, fontSize: '1rem', marginBottom: '0.25rem' }}>
+                  🎉 {readyBatches.length} batch{readyBatches.length > 1 ? 'es are' : ' is'} ready to sell!
+                </div>
+                <div style={{ fontSize: '0.875rem', opacity: 0.85 }}>
+                  {readyBatches.map(b => b.name).join(', ')} — advertise now to reach buyers across Kenya
+                </div>
+              </div>
+              <Link to="/dashboard/marketplace" className="btn btn-white btn-sm" style={{ flexShrink: 0 }}>
+                <ShoppingBag size={14} /> Advertise Now
+              </Link>
+            </div>
+          )
+        })()}
+
         {/* Quick Actions */}
         <div className="card mt-3">
           <div className="card-header"><h3 style={{ fontWeight: 700 }}>Quick Actions</h3></div>
           <div className="card-body">
             <div className="grid-4" style={{ gap: '0.75rem' }}>
               {[
-                { to: '/dashboard/farms/new', icon: Building2, label: 'Add Farm' },
-                { to: '/dashboard/batches/new', icon: Layers, label: 'New Batch' },
-                { to: '/dashboard/growth/record', icon: TrendingUp, label: 'Record Weight' },
-                { to: '/dashboard/marketplace/new', icon: ShoppingBag, label: 'Create Listing' },
+                { to: '/dashboard/farms', icon: Building2, label: 'Add Farm' },
+                { to: '/dashboard/batches', icon: Layers, label: 'New Batch' },
+                { to: '/dashboard/growth', icon: TrendingUp, label: 'Record Weight' },
+                { to: '/dashboard/marketplace', icon: ShoppingBag, label: 'Create Listing' },
               ].map(({ to, icon: Icon, label }) => (
                 <Link key={to} to={to} className="btn btn-ghost" style={{ flexDirection: 'column', gap: '0.375rem', padding: '1rem', height: 'auto' }}>
                   <Icon size={20} color="var(--green-main)" />
